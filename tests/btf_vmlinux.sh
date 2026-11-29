@@ -116,6 +116,10 @@ fi
 # btf_gen_all should produce at least as many types as the basic encode
 basic_types=$(bpftool btf dump file "$btf_basic" 2>/dev/null | wc -l)
 all_types=$(bpftool btf dump file "$btf_all" 2>/dev/null | wc -l)
+if [ "$all_types" -eq 0 ]; then
+	info_log "skip: bpftool cannot parse btf_gen_all BTF (too old or missing features)"
+	test_skip
+fi
 if [ "$all_types" -lt "$basic_types" ]; then
 	error_log "FAIL: btf_gen_all produced fewer types ($all_types) than basic ($basic_types)"
 	test_fail

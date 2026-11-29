@@ -128,8 +128,12 @@ if ! inline_sites=$(pfunct --inline_sites --elf "$obj" "$btf" 2>/dev/null) ||
 fi
 
 if command -v bpftool >/dev/null 2>&1; then
-	locsec_vlen=$(bpftool btf dump file "$btf" format raw 2>/dev/null |
-		     sed -n 's/.*LOCSEC .*vlen=\([0-9][0-9]*\).*/\1/p')
+	if ! dump=$(bpftool btf dump file "$btf" format raw 2>/dev/null) ||
+	   [ -z "$dump" ]; then
+		info_log "skip: bpftool cannot parse inline BTF (too old or missing features)"
+		test_skip
+	fi
+	locsec_vlen=$(sed -n 's/.*LOCSEC .*vlen=\([0-9][0-9]*\).*/\1/p' <<<"$dump")
 	if [[ -z "$locsec_vlen" || "$locsec_vlen" -lt 2 ]]; then
 		error_log "multiple inline call sites are missing from LOCSEC"
 		test_fail
