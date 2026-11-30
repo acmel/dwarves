@@ -5217,8 +5217,8 @@ static int dwarf_cus__nextcu(struct dwarf_cus *dcus, struct dwarf_cu **dcu,
 	if (ret == 0 && *cu_die != NULL) {
 		*dcu = dwarf_cus__create_cu(dcus, *cu_die, *pointer_size);
 		if (*dcu == NULL) {
-			dcus->error = ENOMEM;
-			ret = -1;
+			dcus->error = -ENOMEM;
+			ret = -ENOMEM;
 			goto out_unlock;
 		}
 		// Do it here to keep all CUs in cus->cus in the same
@@ -5241,10 +5241,10 @@ static struct cu *dwarf_loader__decode_next_cu(struct dwarf_cus *dcus)
 
 	err = dwarf_cus__nextcu(dcus, &dcu, &die_mem, &cu_die, &pointer_size, &offset_size);
 
-	if (err < 0)
-		goto out_error;
-	else if (err == 1) /* no more CUs */
+	if (err == 1) /* no more CUs */
 		return NULL;
+	else if (err)
+		goto out_error;
 
 	err = die__process_and_recode(cu_die, dcu->cu, dcus->conf);
 	if (err)
@@ -5370,17 +5370,29 @@ static int dwarf_cus__process_cus(struct dwarf_cus *dcus)
 		list_add(&job->node, &cus_processing_queue.jobs);
 	}
 
+	/* Workers that are already running read dcus->error, so don't store
+	 * pthread_create() errors there.  The queue doesn't depend on the
+	 * number of workers: carry on with the ones that did start, or do
+	 * the work in this thread if none did.
+	 */
 	for (i = 0; i < nr_workers; ++i) {
-		dcus->error = pthread_create(&workers[i], NULL,
-					     dwarf_loader__worker_thread,
-					     dcus);
-		if (dcus->error)
-			goto out_join;
+		int err = pthread_create(&workers[i], NULL,
+					 dwarf_loader__worker_thread, dcus);
+
+		if (err) {
+			fprintf(stderr, "pahole: started %d of %d DWARF loader threads: %s\n",
+				i, nr_workers, strerror(err));
+			break;
+		}
 	}
 
-	dcus->error = 0;
+	if (i == 0) {
+		void *res = dwarf_loader__worker_thread(dcus);
 
-out_join:
+		if (res != NULL)
+			dcus->error = (long)res;
+	}
+
 	while (--i >= 0) {
 		void *res;
 		int err = pthread_join(workers[i], &res);
